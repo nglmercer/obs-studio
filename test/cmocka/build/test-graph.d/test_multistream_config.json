@@ -1,0 +1,27 @@
+{
+  "schema": 1,
+  "targets": {
+    "test_multistream_config": {
+      "sources": [
+        "frontend/tests/test_multistream_config.cpp"
+      ],
+      "requires": "HAVE_FRONTEND_PLAIN_TEST_OWNER",
+      "cpp_standard": "17",
+      "libraries": [
+        "OBS::json11"
+      ],
+      "watch_inputs": [
+        "frontend/utility/MultistreamConfig.hpp"
+      ]
+    }
+  },
+  "tests": {
+    "test_multistream_config": {
+      "target": "test_multistream_config",
+      "command": [
+        "${target}"
+      ],
+      "requires": "HAVE_FRONTEND_PLAIN_TEST_OWNER"
+    }
+  }
+}
