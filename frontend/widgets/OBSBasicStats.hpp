@@ -10,8 +10,11 @@
 #include <QPointer>
 #include <QTimer>
 
+#include <string>
+
 class QLabel;
 class QGridLayout;
+struct MultistreamDestinationStatus;
 
 class OBSBasicStats : public QFrame {
 	Q_OBJECT
@@ -60,7 +63,16 @@ class OBSBasicStats : public QFrame {
 
 	QList<OutputLabels> outputLabels;
 
+	struct MultistreamOutputRow {
+		std::string id;
+		OutputLabels labels;
+	};
+	QList<MultistreamOutputRow> multistreamOutputRows;
+
 	void AddOutputLabels(QString name);
+	void ClearMultistreamOutputRows();
+	void AppendMultistreamOutputRow(const MultistreamDestinationStatus &status);
+	void SyncMultistreamOutputRows();
 	void Update();
 
 	virtual void closeEvent(QCloseEvent *event) override;

@@ -26,6 +26,8 @@
 #include <components/TransitionControls.hpp>
 #include <oauth/Auth.hpp>
 #include <utility/BasicOutputHandler.hpp>
+#include <utility/MultistreamOutputManager.hpp>
+#include <widgets/MultistreamDock.hpp>
 #include <utility/close-top-level.hpp>
 #include <utility/DockLayout.hpp>
 #include <utility/ExtraDocks.hpp>
@@ -472,6 +474,7 @@ public slots:
 private:
 	QPointer<QDockWidget> statsDock;
 	QPointer<QDockWidget> portraitCanvasDock;
+	QPointer<QDockWidget> multistreamDock;
 	DockLayout *dockLayout = nullptr;
 	/* Plugin and custom docks (obs-rust/obs-studio#5471). */
 	ExtraDocks extraDocks;
@@ -750,6 +753,7 @@ private:
 	 */
 private:
 	std::unique_ptr<BasicOutputHandler> outputHandler;
+	std::unique_ptr<MultistreamOutputManager> multistreamManager;
 	std::optional<std::pair<uint32_t, uint32_t>> lastOutputResolution;
 
 	int disableOutputsRef = 0;
@@ -777,7 +781,7 @@ private:
 
 	inline void OnDeactivate()
 	{
-		if (!outputHandler->Active() && !ui->profileMenu->isEnabled()) {
+		if (!Active() && !ui->profileMenu->isEnabled()) {
 			ui->profileMenu->setEnabled(true);
 			ui->autoConfigure->setEnabled(true);
 			App()->DecrementSleepInhibition();
@@ -789,7 +793,7 @@ private:
 				trayIconFile.setIsMask(OBS_BASIC_TRAY_MASK);
 				trayIcon->setIcon(QIcon::fromTheme("obs-tray", trayIconFile));
 			}
-		} else if (outputHandler->Active() && trayIcon && trayIcon->isVisible()) {
+		} else if (Active() && trayIcon && trayIcon->isVisible()) {
 			if (os_atomic_load_bool(&recording_paused)) {
 				QIcon trayIconFile = QIcon(OBS_BASIC_TRAY_PAUSED);
 				trayIconFile.setIsMask(OBS_BASIC_TRAY_MASK);
@@ -817,6 +821,7 @@ private:
 
 public:
 	bool Active() const;
+	inline MultistreamOutputManager *GetMultistreamManager() const { return multistreamManager.get(); }
 	void ResetOutputs();
 
 	inline void EnableOutputs(bool enable)

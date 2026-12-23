@@ -248,6 +248,88 @@ void OBSBasicStats::AddOutputLabels(QString name)
 	outputLabels.push_back(ol);
 }
 
+void OBSBasicStats::ClearMultistreamOutputRows()
+{
+	for (MultistreamOutputRow &row : multistreamOutputRows) {
+		delete row.labels.name.data();
+		delete row.labels.status.data();
+		delete row.labels.droppedFrames.data();
+		delete row.labels.megabytesSent.data();
+		delete row.labels.bitrate.data();
+	}
+	multistreamOutputRows.clear();
+}
+
+void OBSBasicStats::AppendMultistreamOutputRow(const MultistreamDestinationStatus &status)
+{
+	MultistreamOutputRow row;
+	row.id = status.config.id;
+	row.labels.name = new QLabel(
+		QTStr("Basic.Stats.Output.Multistream").arg(QString::fromUtf8(status.config.name.c_str())), this);
+	row.labels.status = new QLabel(this);
+	row.labels.droppedFrames = new QLabel(this);
+	row.labels.megabytesSent = new QLabel(this);
+	row.labels.bitrate = new QLabel(this);
+
+	int col = 0;
+	const int gridRow = static_cast<int>(outputLabels.size() + multistreamOutputRows.size()) + 1;
+	outputLayout->addWidget(row.labels.name, gridRow, col++);
+	outputLayout->addWidget(row.labels.status, gridRow, col++);
+	outputLayout->addWidget(row.labels.droppedFrames, gridRow, col++);
+	outputLayout->addWidget(row.labels.megabytesSent, gridRow, col++);
+	outputLayout->addWidget(row.labels.bitrate, gridRow, col++);
+	multistreamOutputRows.push_back(row);
+}
+
+static const MultistreamDestinationStatus *
+FindMultistreamStatus(const std::vector<MultistreamDestinationStatus> &statuses, const std::string &id)
+{
+	for (const MultistreamDestinationStatus &candidate : statuses) {
+		if (candidate.config.id == id) {
+			return &candidate;
+		}
+	}
+	return nullptr;
+}
+
+void OBSBasicStats::SyncMultistreamOutputRows()
+{
+	OBSBasic *main = OBSBasic::Get();
+	MultistreamOutputManager *manager = main ? main->GetMultistreamManager() : nullptr;
+	if (!manager) {
+		ClearMultistreamOutputRows();
+		return;
+	}
+
+	const std::vector<MultistreamDestinationStatus> statuses = manager->StatusSnapshot();
+	QStringList desiredIds;
+	for (const MultistreamDestinationStatus &status : statuses) {
+		desiredIds.push_back(QString::fromUtf8(status.config.id.c_str()));
+	}
+
+	QStringList currentIds;
+	for (const MultistreamOutputRow &row : multistreamOutputRows) {
+		currentIds.push_back(QString::fromUtf8(row.id.c_str()));
+	}
+
+	if (desiredIds != currentIds) {
+		ClearMultistreamOutputRows();
+		for (const MultistreamDestinationStatus &status : statuses) {
+			AppendMultistreamOutputRow(status);
+		}
+	}
+
+	for (MultistreamOutputRow &row : multistreamOutputRows) {
+		const MultistreamDestinationStatus *status = FindMultistreamStatus(statuses, row.id);
+		if (!status) {
+			continue;
+		}
+		OBSOutputAutoRelease output =
+			status->outputName.empty() ? nullptr : obs_get_output_by_name(status->outputName.c_str());
+		row.labels.Update(output, false);
+	}
+}
+
 static uint32_t first_encoded = 0xFFFFFFFF;
 static uint32_t first_skipped = 0xFFFFFFFF;
 static uint32_t first_rendered = 0xFFFFFFFF;
@@ -279,10 +361,6 @@ void OBSBasicStats::Update()
 
 	OBSOutputAutoRelease strOutput = obs_frontend_get_streaming_output();
 	OBSOutputAutoRelease recOutput = obs_frontend_get_recording_output();
-
-	if (!strOutput && !recOutput) {
-		return;
-	}
 
 	/* ------------------------------------------- */
 	/* general usage                               */
@@ -432,6 +510,7 @@ void OBSBasicStats::Update()
 
 	outputLabels[0].Update(strOutput, false);
 	outputLabels[1].Update(recOutput, true);
+	SyncMultistreamOutputRows();
 
 	if (obs_output_active(recOutput)) {
 		long double kbps = outputLabels[1].kbps;

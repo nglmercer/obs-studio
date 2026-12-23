@@ -26,9 +26,8 @@ void OBSBasic::ResetOutputs()
 	const char *mode = config_get_string(activeConfiguration, "Output", "Mode");
 	bool advOut = astrcmpi(mode, "Advanced") == 0;
 
-	if ((!outputHandler || !outputHandler->Active()) &&
-	    (!setupStreamingGuard.valid() ||
-	     setupStreamingGuard.wait_for(std::chrono::seconds{0}) == std::future_status::ready)) {
+	if (!Active() && (!setupStreamingGuard.valid() ||
+			  setupStreamingGuard.wait_for(std::chrono::seconds{0}) == std::future_status::ready)) {
 		outputHandler.reset();
 		outputHandler.reset(advOut ? CreateAdvancedOutputHandler(this) : CreateSimpleOutputHandler(this));
 
@@ -39,17 +38,17 @@ void OBSBasic::ResetOutputs()
 		}
 
 		UpdateIsRecordingPausable();
-	} else {
+	} else if (outputHandler) {
 		outputHandler->Update();
 	}
 }
 
 bool OBSBasic::Active() const
 {
-	if (!outputHandler) {
-		return false;
+	if (outputHandler && outputHandler->Active()) {
+		return true;
 	}
-	return outputHandler->Active();
+	return multistreamManager && multistreamManager->AnyActive();
 }
 
 void OBSBasic::ResizeOutputSizeOfSource()

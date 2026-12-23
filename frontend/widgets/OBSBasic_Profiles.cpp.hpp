@@ -815,6 +815,9 @@ void OBSBasic::ResetProfileData()
 	ResetVideo();
 	service = nullptr;
 	InitService();
+	if (multistreamManager) {
+		multistreamManager->Load(activeConfiguration);
+	}
 	ResetOutputs();
 	ClearHotkeys();
 	CreateHotkeys();

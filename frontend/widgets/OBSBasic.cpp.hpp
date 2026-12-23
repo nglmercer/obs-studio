@@ -124,6 +124,9 @@ OBSBasic::OBSBasic(QWidget *parent) : OBSMainWindow(parent), undo_s(ui), ui(new 
 		Qt::DirectConnection);
 
 	/* Add controls dock */
+	multistreamManager = std::make_unique<MultistreamOutputManager>(this);
+	multistreamManager->SetActivityCallbacks([this] { OnActivate(); }, [this] { OnDeactivate(); });
+
 	OBSBasicControls *controls = new OBSBasicControls(this);
 	controlsDock = new OBSDock(this);
 	controlsDock->setObjectName(QString::fromUtf8("controlsDock"));
@@ -218,6 +221,15 @@ OBSBasic::OBSBasic(QWidget *parent) : OBSMainWindow(parent), undo_s(ui), ui(new 
 	portraitCanvasDock->setVisible(false);
 	portraitCanvasDock->setFloating(true);
 	portraitCanvasDock->resize(320, 560);
+
+	multistreamDock = new OBSDock();
+	multistreamDock->setObjectName(QStringLiteral("multistreamDock"));
+	multistreamDock->setFeatures(DockFeatures(false));
+	multistreamDock->setWindowTitle(QTStr("Basic.Multistream.Title"));
+	addDockWidget(Qt::RightDockWidgetArea, multistreamDock);
+	multistreamDock->setVisible(false);
+	multistreamDock->setFloating(true);
+	multistreamDock->resize(680, 360);
 
 	copyActionsDynamicProperties();
 
@@ -1069,6 +1081,12 @@ void OBSBasic::OBSInit()
 	OBSBasicStats *statsDlg = new OBSBasicStats(statsDock, false);
 	statsDock->setWidget(statsDlg);
 
+	/* setup experimental multistream dock */
+	if (multistreamManager && multistreamDock) {
+		multistreamManager->Load(activeConfiguration);
+		multistreamDock->setWidget(new MultistreamDockWidget(multistreamManager.get(), multistreamDock));
+	}
+
 	/* setup companion portrait / landscape canvas dock (#6368) */
 	InitPortraitCanvasDock();
 
@@ -1350,6 +1368,9 @@ void OBSBasic::applicationShutdown() noexcept
 	ClearHotkeys();
 
 	service = nullptr;
+	if (multistreamManager) {
+		multistreamManager->Shutdown(true);
+	}
 	outputHandler.reset();
 
 	delete interaction;
@@ -1474,7 +1495,7 @@ static inline enum video_colorspace GetVideoColorSpaceFromName(const char *name)
 
 int OBSBasic::ResetVideo()
 {
-	if (outputHandler && outputHandler->Active()) {
+	if (Active()) {
 		return OBS_VIDEO_CURRENTLY_ACTIVE;
 	}
 
@@ -1836,7 +1857,7 @@ bool OBSBasic::isReadyToClose()
 bool OBSBasic::shouldPromptForClose()
 {
 	bool confirmOnExit = config_get_bool(App()->GetUserConfig(), "General", "ConfirmOnExit");
-	if (confirmOnExit && !closeWithoutPrompt_ && outputHandler && outputHandler->Active() && !clearingFailed) {
+	if (confirmOnExit && !closeWithoutPrompt_ && Active() && !clearingFailed) {
 		return true;
 	}
 
@@ -1955,6 +1976,9 @@ void OBSBasic::closeWindow()
 
 	StopCompanionRecordingForShutdown(outputHandler.get());
 	StopCompanionStreamingForShutdown(outputHandler.get());
+	if (multistreamManager) {
+		multistreamManager->Shutdown(true);
+	}
 
 	if (introCheckThread) {
 		introCheckThread->wait();

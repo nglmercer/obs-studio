@@ -66,8 +66,8 @@ bool OBSBasic::HasExtraDocks() const
 
 QList<QDockWidget *> OBSBasic::MainDocks() const
 {
-	return {ui->scenesDock, ui->sourcesDock, ui->mixerDock,     ui->transitionsDock,
-		controlsDock,   statsDock,       portraitCanvasDock};
+	return {ui->scenesDock, ui->sourcesDock, ui->mixerDock,      ui->transitionsDock,
+		controlsDock,   statsDock,       portraitCanvasDock, multistreamDock};
 }
 
 void OBSBasic::on_resetDocks_triggered(bool force)
@@ -92,6 +92,10 @@ void OBSBasic::on_resetDocks_triggered(bool force)
 		portraitCanvasDock->setVisible(false);
 		portraitCanvasDock->setFloating(true);
 	}
+	if (multistreamDock) {
+		multistreamDock->setVisible(false);
+		multistreamDock->setFloating(true);
+	}
 	ui->sideDocks->setChecked(true);
 
 	dockLayout->Reset();
@@ -104,7 +108,8 @@ void OBSBasic::on_lockDocks_toggled(bool lock)
 	/* Stats and Portrait Canvas can be closed; the other main docks cannot. */
 	const QList<QDockWidget *> mainDocks = MainDocks();
 	for (QDockWidget *dock : mainDocks) {
-		dock->setFeatures(DockFeatures(lock, dock == statsDock || dock == portraitCanvasDock));
+		dock->setFeatures(
+			DockFeatures(lock, dock == statsDock || dock == portraitCanvasDock || dock == multistreamDock));
 	}
 
 	extraDocks.SetLocked(lock);

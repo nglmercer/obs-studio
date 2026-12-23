@@ -241,60 +241,78 @@ inline std::string StringField(const json11::Json::object &object, const char *n
 	return it != object.end() && it->second.is_string() ? it->second.string_value() : fallback;
 }
 
+inline void AddValidationErrorIf(std::vector<std::string> &errors, bool invalid, const char *message)
+{
+	if (invalid) {
+		errors.emplace_back(message);
+	}
+}
+
+inline void ValidateRequiredFields(const MultistreamDestinationConfig &cfg, std::vector<std::string> &errors)
+{
+	AddValidationErrorIf(errors,
+			     cfg.id.empty() || cfg.id.size() > 64 ||
+				     !std::all_of(cfg.id.begin(), cfg.id.end(), IsSpacelessIdChar),
+			     "destination id must be 1-64 letters, digits, hyphens or underscores");
+	AddValidationErrorIf(errors, cfg.name.empty(), "destination name is empty");
+	AddValidationErrorIf(errors, !IsValidRtmpUrl(cfg.serverUrl),
+			     "server URL must be a non-empty rtmp:// or rtmps:// URL");
+	AddValidationErrorIf(errors, cfg.streamKey.empty(), "stream key is empty");
+}
+
+inline void ValidateMediaSettings(const MultistreamDestinationConfig &cfg, std::vector<std::string> &errors)
+{
+	AddValidationErrorIf(errors, cfg.bitrateKbps < 100 || cfg.bitrateKbps > 200000,
+			     "video bitrate must be between 100 and 200000 kbps");
+	AddValidationErrorIf(errors, cfg.audioBitrateKbps < 32 || cfg.audioBitrateKbps > 1024,
+			     "audio bitrate must be between 32 and 1024 kbps");
+	AddValidationErrorIf(errors, cfg.audioTrack < 1 || cfg.audioTrack > MultistreamMaxAudioTracks,
+			     "audio track is outside the supported mix range");
+	AddValidationErrorIf(errors, cfg.fpsDenominator < 1 || cfg.fpsDenominator > MultistreamMaxFpsDenominator,
+			     "frame rate divisor must be between 1 and 8");
+	AddValidationErrorIf(errors, cfg.encoderMode == MultistreamEncoderMode::Independent && cfg.encoderId.empty(),
+			     "independent encoder id is empty");
+}
+
+inline void ValidateDimensions(const MultistreamDestinationConfig &cfg, std::vector<std::string> &errors)
+{
+	if ((cfg.width == 0) != (cfg.height == 0)) {
+		errors.emplace_back("custom width and height must be set together");
+		return;
+	}
+	if (cfg.width == 0) {
+		return;
+	}
+	AddValidationErrorIf(errors,
+			     cfg.width % 2 != 0 || cfg.height % 2 != 0 || cfg.width < 16 || cfg.height < 16 ||
+				     cfg.width > MultistreamMaxDimension || cfg.height > MultistreamMaxDimension,
+			     "custom dimensions must be even values between 16 and 8192");
+}
+
+inline void ValidateTimingSettings(const MultistreamDestinationConfig &cfg, std::vector<std::string> &errors)
+{
+	AddValidationErrorIf(errors,
+			     cfg.delayMode == MultistreamDelayMode::Custom &&
+				     (cfg.delaySec == 0 || cfg.delaySec > MultistreamMaxDelaySec),
+			     "custom stream delay must be between 1 and 3600 seconds");
+	if (cfg.reconnectMode != MultistreamReconnectMode::Custom) {
+		return;
+	}
+	AddValidationErrorIf(errors, cfg.maxRetries == 0 || cfg.maxRetries > 100,
+			     "custom reconnect retry count must be between 1 and 100");
+	AddValidationErrorIf(errors, cfg.retryDelaySec == 0 || cfg.retryDelaySec > 60,
+			     "custom reconnect delay must be between 1 and 60 seconds");
+}
+
 } // namespace multistream_config_detail
 
 inline std::vector<std::string> ValidateMultistreamDestination(const MultistreamDestinationConfig &cfg)
 {
-	using namespace multistream_config_detail;
-
 	std::vector<std::string> errors;
-	if (cfg.id.empty() || cfg.id.size() > 64 || !std::all_of(cfg.id.begin(), cfg.id.end(), IsSpacelessIdChar)) {
-		errors.emplace_back("destination id must be 1-64 letters, digits, hyphens or underscores");
-	}
-	if (cfg.name.empty()) {
-		errors.emplace_back("destination name is empty");
-	}
-	if (!IsValidRtmpUrl(cfg.serverUrl)) {
-		errors.emplace_back("server URL must be a non-empty rtmp:// or rtmps:// URL");
-	}
-	if (cfg.streamKey.empty()) {
-		errors.emplace_back("stream key is empty");
-	}
-	if (cfg.bitrateKbps < 100 || cfg.bitrateKbps > 200000) {
-		errors.emplace_back("video bitrate must be between 100 and 200000 kbps");
-	}
-	if (cfg.audioBitrateKbps < 32 || cfg.audioBitrateKbps > 1024) {
-		errors.emplace_back("audio bitrate must be between 32 and 1024 kbps");
-	}
-	if (cfg.audioTrack < 1 || cfg.audioTrack > MultistreamMaxAudioTracks) {
-		errors.emplace_back("audio track is outside the supported mix range");
-	}
-	if ((cfg.width == 0) != (cfg.height == 0)) {
-		errors.emplace_back("custom width and height must be set together");
-	} else if (cfg.width != 0) {
-		if (cfg.width % 2 != 0 || cfg.height % 2 != 0 || cfg.width < 16 || cfg.height < 16 ||
-		    cfg.width > MultistreamMaxDimension || cfg.height > MultistreamMaxDimension) {
-			errors.emplace_back("custom dimensions must be even values between 16 and 8192");
-		}
-	}
-	if (cfg.fpsDenominator < 1 || cfg.fpsDenominator > MultistreamMaxFpsDenominator) {
-		errors.emplace_back("frame rate divisor must be between 1 and 8");
-	}
-	if (cfg.encoderMode == MultistreamEncoderMode::Independent && cfg.encoderId.empty()) {
-		errors.emplace_back("independent encoder id is empty");
-	}
-	if (cfg.delayMode == MultistreamDelayMode::Custom &&
-	    (cfg.delaySec == 0 || cfg.delaySec > MultistreamMaxDelaySec)) {
-		errors.emplace_back("custom stream delay must be between 1 and 3600 seconds");
-	}
-	if (cfg.reconnectMode == MultistreamReconnectMode::Custom) {
-		if (cfg.maxRetries == 0 || cfg.maxRetries > 100) {
-			errors.emplace_back("custom reconnect retry count must be between 1 and 100");
-		}
-		if (cfg.retryDelaySec == 0 || cfg.retryDelaySec > 60) {
-			errors.emplace_back("custom reconnect delay must be between 1 and 60 seconds");
-		}
-	}
+	multistream_config_detail::ValidateRequiredFields(cfg, errors);
+	multistream_config_detail::ValidateMediaSettings(cfg, errors);
+	multistream_config_detail::ValidateDimensions(cfg, errors);
+	multistream_config_detail::ValidateTimingSettings(cfg, errors);
 	return errors;
 }
 
@@ -415,9 +433,71 @@ inline std::string SerializeMultistreamDestinations(const std::vector<Multistrea
 	return json11::Json(json11::Json::object{{"version", 1}, {"destinations", items}}).dump();
 }
 
+namespace multistream_config_detail {
+
+inline bool ConfigError(std::string *error, const std::string &message)
+{
+	if (error) {
+		*error = message;
+	}
+	return false;
+}
+
+inline bool ParseRoot(const std::string &text, json11::Json &root, std::string *error)
+{
+	std::string parseError;
+	root = json11::Json::parse(text, parseError);
+	if (!parseError.empty()) {
+		return ConfigError(error, parseError);
+	}
+	if (!root.is_object()) {
+		return ConfigError(error, "root is not an object");
+	}
+	return true;
+}
+
+inline bool ValidateRootVersion(const json11::Json::object &object, std::string *error)
+{
+	const auto version = object.find("version");
+	if (version == object.end() || !version->second.is_number() || version->second.int_value() != 1) {
+		return ConfigError(error, "unsupported multistream config version");
+	}
+	return true;
+}
+
+inline bool FindDestinationsArray(const json11::Json::object &object, const json11::Json **destinations,
+				  std::string *error)
+{
+	const auto it = object.find("destinations");
+	if (it == object.end() || !it->second.is_array()) {
+		return ConfigError(error, "destinations is missing or not an array");
+	}
+	*destinations = &it->second;
+	return true;
+}
+
+inline bool ParseDestinationArray(const json11::Json &destinations, std::vector<MultistreamDestinationConfig> &configs,
+				  std::string *error)
+{
+	for (const json11::Json &item : destinations.array_items()) {
+		MultistreamDestinationConfig cfg;
+		std::string itemError;
+		if (!MultistreamDestinationFromJson(item, cfg, &itemError)) {
+			configs.clear();
+			return ConfigError(error, itemError);
+		}
+		configs.push_back(std::move(cfg));
+	}
+	return true;
+}
+
+} // namespace multistream_config_detail
+
 inline bool DeserializeMultistreamDestinations(const std::string &text,
 					       std::vector<MultistreamDestinationConfig> &configs, std::string *error)
 {
+	using namespace multistream_config_detail;
+
 	configs.clear();
 	if (error) {
 		error->clear();
@@ -426,43 +506,19 @@ inline bool DeserializeMultistreamDestinations(const std::string &text,
 		return true;
 	}
 
-	std::string parseError;
-	const json11::Json root = json11::Json::parse(text, parseError);
-	if (!parseError.empty() || !root.is_object()) {
-		if (error) {
-			*error = parseError.empty() ? "root is not an object" : parseError;
-		}
+	json11::Json root;
+	if (!ParseRoot(text, root, error)) {
 		return false;
 	}
 	const json11::Json::object &object = root.object_items();
-	const auto version = object.find("version");
-	if (version == object.end() || !version->second.is_number() || version->second.int_value() != 1) {
-		if (error) {
-			*error = "unsupported multistream config version";
-		}
+	if (!ValidateRootVersion(object, error)) {
 		return false;
 	}
-	const auto destinations = object.find("destinations");
-	if (destinations == object.end() || !destinations->second.is_array()) {
-		if (error) {
-			*error = "destinations is missing or not an array";
-		}
+	const json11::Json *destinations = nullptr;
+	if (!FindDestinationsArray(object, &destinations, error)) {
 		return false;
 	}
-
-	for (const json11::Json &item : destinations->second.array_items()) {
-		MultistreamDestinationConfig cfg;
-		std::string itemError;
-		if (!MultistreamDestinationFromJson(item, cfg, &itemError)) {
-			if (error) {
-				*error = itemError;
-			}
-			configs.clear();
-			return false;
-		}
-		configs.push_back(std::move(cfg));
-	}
-	return true;
+	return ParseDestinationArray(*destinations, configs, error);
 }
 
 inline std::string MultistreamOutputObjectName(const std::string &id)
